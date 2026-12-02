@@ -17,6 +17,11 @@ jobs:
           node-version: 20
 
       - name: Собрать data.json
+        # ISS перешёл на сертификат, выпущенный Russian Trusted Sub CA
+        # (Минцифры). Этого корня нет в стандартном наборе Node/Mozilla,
+        # поэтому добавляем его явно — проверка TLS при этом остаётся включена.
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/russian-trusted-root-ca.pem
         run: node screener.mjs
 
       - name: Проверить, изменились ли данные

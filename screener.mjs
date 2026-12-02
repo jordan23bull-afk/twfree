@@ -443,26 +443,28 @@ try {
   const json = JSON.stringify(data);
   await writeFile(new URL('./data.json', import.meta.url), json, 'utf8');
 
-log(`Торговая сессия: ${data.tradedate}`);
-log(`Акций в отборе: ${data.counts.picked} из ${data.counts.total}`);
-log(`  отсеяно: не та бумага (ETF/ПИФ/облигация/расписка) — ${data.counts.type}, оборот — ${data.counts.turnover}, ATR — ${data.counts.atr}`);
-log(`  фьючерсов добавлено: ${data.counts.futures}`);
-const green = data.watchlist.filter(w => w.flag === 'green').length;
-log(`  зелёных: ${green}, красных: ${data.counts.picked - green}`);
-if (opts.poc) log(`  POC посчитан: ${data.counts.withPoc} из ${data.counts.picked}`);
-log(`data.json: ${(json.length / 1024).toFixed(1)} КБ`);
+  log(`Торговая сессия: ${data.tradedate}`);
+  log(`Акций в отборе: ${data.counts.picked} из ${data.counts.total}`);
+  log(`  отсеяно: не та бумага (ETF/ПИФ/облигация/расписка) — ${data.counts.type}, оборот — ${data.counts.turnover}, ATR — ${data.counts.atr}`);
+  log(`  фьючерсов добавлено: ${data.counts.futures}`);
+  const green = data.watchlist.filter(w => w.flag === 'green').length;
+  log(`  зелёных: ${green}, красных: ${data.counts.picked - green}`);
+  if (opts.poc) log(`  POC посчитан: ${data.counts.withPoc} из ${data.counts.picked}`);
+  log(`data.json: ${(json.length / 1024).toFixed(1)} КБ`);
 
-const show = w => {
-  const poc = typeof w.poc === 'number' ? `  POC ${w.poc}` : '  POC —';
-  const kind = w.board === BOARDS.shares ? '' : ' [ф]';
-  log(`  ${w.flag === 'green' ? '+' : '-'} ${w.secid.padEnd(8)} ATR ${String(w.atr).padStart(7)}  ${w.change > 0 ? '+' : ''}${w.change}%${kind}  ${w.name}${poc}`);
-};
-for (const w of data.watchlist.slice(0, 10)) show(w);
-if (data.watchlist.length > 10) {
-  log(`  ...ещё ${data.watchlist.length - 10}`);
-  for (const w of data.watchlist.filter(w => w.board !== BOARDS.shares)) show(w);
-}
-  if (data.watchlist.length > 10) log(`  ...ещё ${data.watchlist.length - 10}`);
+  const show = w => {
+    const poc = typeof w.poc === 'number' ? `  POC ${w.poc}` : '  POC —';
+    const kind = w.board === BOARDS.shares ? '' : ' [ф]';
+    log(`  ${w.flag === 'green' ? '+' : '-'} ${w.secid.padEnd(8)} ATR ${String(w.atr).padStart(7)}  ${w.change > 0 ? '+' : ''}${w.change}%${kind}  ${w.name}${poc}`);
+  };
+  const HEAD = 10;
+  for (const w of data.watchlist.slice(0, HEAD)) show(w);
+  if (data.watchlist.length > HEAD) {
+    log(`  ...ещё ${data.watchlist.length - HEAD}`);
+    // Фьючерсы показываем полностью: они идут первыми в списке,
+    // поэтому берём только те, что не попали в первые HEAD строк.
+    for (const w of data.watchlist.slice(HEAD).filter(w => w.board !== BOARDS.shares)) show(w);
+  }
   log('');
   log('Готово.');
 } catch (e) {
