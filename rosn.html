@@ -159,7 +159,17 @@
 'use strict';
 
 const DATA_URL = 'https://raw.githubusercontent.com/jordan23bull-afk/twfree/main/data.json';
-const ISS = 'https://iss.moex.com/iss';
+/**
+ * ISS по HTTP, а не по HTTPS.
+ *
+ * С ~2026-11-18 iss.moex.com отдаёт цепочку от «Russian Trusted Root CA»
+ * (Минцифры), которого нет в хранилищах браузеров: Chrome валит запрос
+ * с ERR_CERT_AUTHORITY_INVALID, и все живые ТФ показывали «Failed to fetch».
+ * По HTTP сертификата нет вовсе, а CORS для file:// (Origin: null) МОЕКС
+ * разрешает. Если страницу когда-нибудь начнут хостить по HTTPS, mixed
+ * content заблокирует такие запросы — тогда понадобится прокси.
+ */
+const ISS = 'http://iss.moex.com/iss';
 const ISS_CANDLES = `${ISS}/engines/stock/markets/shares/boards/TQBR/securities/`;
 const VOL_COLOR = 'rgba(125,135,148,0.45)';
 
@@ -418,7 +428,7 @@ const TFS = {
   10:    { label: '10 мин', interval: 10, days: 30,  pages: 10, fromData: false },
   60:    { label: '1 ч',    interval: 60, days: 30,  pages: 4, fromData: false },
   // Дневные: живые с ISS, при сбое сети — кэш из data.json (см. applyTF)
-  1440:  { label: '1 д',    interval: 24, days: 180, pages: 1, fromData: false },
+  1440:  { label: '1 д',    interval: 24, days: 365, pages: 1, fromData: false },
   10080: { label: '1 нед',  interval: 7,  days: 4000, pages: 4, fromData: false }
 };
 

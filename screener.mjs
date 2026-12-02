@@ -31,7 +31,7 @@ const EXTRA_FUTURES = ['IMOEXF', 'MXZ6'];
 const DEFAULTS = {
   minValue: 10_000_000, // минимальный оборот за день, руб.
   minAtr: 150, // минимальный ATR в шагах цены
-  historyDays: 30, // сколько дней истории класть в файл
+  historyDays: 180, // сколько торговых дней истории класть в файл (кэш для графика)
   maxLookback: 10, // сколько дней назад искать последнюю торговую сессию
   secTypes: '1,2', // какие типы бумаг допускать, см. SECTYPE ниже
   poc: true, // считать ли POC последнего дня из минутных свечей
@@ -196,17 +196,30 @@ function tradeDateToUtc(dateStr) {
   return Date.UTC(y, m - 1, d) / 1000;
 }
 
-/** Дневная история по одному тикеру. */
-async function fetchCandles(secid, from, till, board = BOARD) {
+/**
+ * Дневная история по одному тикеру.
+ *
+ * ISS отдаёт не больше 100 строк за запрос, даже если период длиннее,
+ * поэтому листаем через start, пока не наберём всё (при 180 днях истории
+ * это ~200 строк, то есть 2–3 запроса). Порядок — от старых к свежим.
+ */
+async function fetchCandles(secid, from, till, board = BOARD, maxPages = 10) {
   const cols = 'TRADEDATE,OPEN,LOW,HIGH,CLOSE,VOLUME';
-  const j = await getJson(
-    `${ISS}/history/engines/${board}/securities/${secid}.json?from=${from}&till=${till}` +
-      `&iss.meta=off&iss.only=history&history.columns=${cols}`
-  );
-  if (!j.history?.data) return [];
+  const rows = [];
   const idx = {};
-  j.history.columns.forEach((c, i) => (idx[c] = i));
-  return j.history.data
+  for (let page = 0, start = 0; page < maxPages; page++) {
+    const j = await getJson(
+      `${ISS}/history/engines/${board}/securities/${secid}.json?from=${from}&till=${till}` +
+        `&start=${start}&iss.meta=off&iss.only=history&history.columns=${cols}`
+    );
+    const block = j.history;
+    if (!block?.data?.length) break;
+    if (!Object.keys(idx).length) block.columns.forEach((c, i) => (idx[c] = i));
+    rows.push(...block.data);
+    if (block.data.length < 100) break;
+    start += block.data.length;
+  }
+  return rows
     .map(r => ({
       time: tradeDateToUtc(r[idx.TRADEDATE]),
       open: num(r[idx.OPEN]),
@@ -358,7 +371,7 @@ async function run(opts = {}) {
   const candles = {};
   for (const p of all) {
     try {
-      candles[p.secid] = await fetchCandles(p.secid, from, date, p.board);
+      candles[p.secid] = (await fetchCandles(p.secid, from, date, p.board)).slice(-o.historyDays);
     } catch {
       candles[p.secid] = [];
     }
