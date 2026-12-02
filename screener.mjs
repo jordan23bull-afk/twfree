@@ -59,10 +59,24 @@ function parseTypes(spec) {
   return new Set(String(spec).split(',').map(s => s.trim()).filter(Boolean));
 }
 
-async function getJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
-  return res.json();
+/**
+ * Запрос к ISS с ретраями: сетевые сбои (fetch failed, TLS, DNS) и 5xx/429
+ * на GitHub Actions случаются на первом же запросе и роняют весь прогон.
+ * Повторяем с паузой; 4xx (кроме 429) не ретраим — это ошибка в запросе.
+ */
+async function getJson(url, attempts = 3) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': 'moex-screener/1.0' } });
+      if (res.ok) return res.json();
+      const retryable = res.status >= 500 || res.status === 429;
+      if (!retryable || attempt >= attempts) throw new Error(`HTTP ${res.status}: ${url}`);
+      await new Promise(r => setTimeout(r, 300 * attempt));
+    } catch (e) {
+      if (attempt >= attempts || /^HTTP \d{3}:/.test(e.message)) throw e;
+      await new Promise(r => setTimeout(r, 300 * attempt));
+    }
+  }
 }
 
 const iso = d => d.toISOString().slice(0, 10);
@@ -214,10 +228,9 @@ function shiftDate(dateStr, days) {
  * Минутные свечи за один день. ISS отдаёт по 500 строк, поэтому листаем start.
  * У блока candles нет колонки time — время бара лежит в begin.
  *
- * Минутные эндпоинты иногда отвечают 5xx или пустым списком — POC из-за этого
- * молча пропадал у части тикеров. Повторяем неудачные запросы с задержкой;
- * пустая *первая* страница тоже считается подозрительной, пустая последующая —
- * нормальный конец данных.
+ * Сетевые ошибки уже ретраит getJson. Здесь дополнительно перезапрашиваем
+ * пустую *первую* страницу (признак сбоя, а не конца данных); пустая
+ * последующая страница — нормальный конец.
  */
 async function fetchDayMinutes(secid, date, board = BOARD, maxPages = 12) {
   const out = [];
@@ -228,14 +241,9 @@ async function fetchDayMinutes(secid, date, board = BOARD, maxPages = 12) {
       `?interval=1&from=${date}&till=${date}&start=${start}&iss.meta=off`;
     let j;
     for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        j = await getJson(url);
-        if (j.candles?.data?.length || page > 0) break;
-        throw new Error('первая страница минуток пуста');
-      } catch (e) {
-        if (attempt === 2) throw e;
-        await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
-      }
+      j = await getJson(url);
+      if (j.candles?.data?.length || page > 0) break;
+      if (attempt < 2) await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
     }
     const b = j.candles;
     if (!b?.data?.length) break;
@@ -458,6 +466,10 @@ if (data.watchlist.length > 10) {
   log('');
   log('Готово.');
 } catch (e) {
-  console.error('Ошибка:', e.message);
+  // У fetch failed настоящая причина (TLS/DNS/ECONNRESET) лежит в e.cause,
+  // без неё лог CI бесполезен.
+  const c = e.cause;
+  const extra = c ? ` [${c.code || c.name}${c.message ? ': ' + c.message : ''}]` : '';
+  console.error(`Ошибка: ${e.message}${extra}`);
   process.exit(1);
 }
